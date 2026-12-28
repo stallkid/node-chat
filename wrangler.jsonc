@@ -21,5 +21,15 @@
       "tag": "v1",
       "new_sqlite_classes": ["ChatRoom"]
     }
-  ]
+  ],
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "CHAT_ROOMS",
+          "class_name": "ChatRoom"
+        }
+      ]
+    }
+  }
 }

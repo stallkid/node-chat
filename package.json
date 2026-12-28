@@ -5,18 +5,22 @@
   "main": "index.js",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test server/utils/message.test.js server/utils/netlifyChat.test.js server/utils/users.test.js server/utils/validation.test.js",
-    "test-watch": "node --watch --test server/utils/message.test.js server/utils/netlifyChat.test.js server/utils/users.test.js server/utils/validation.test.js"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test cloudflare/worker.test.mjs server/utils/message.test.js server/utils/users.test.js server/utils/validation.test.js",
+    "test-watch": "node --watch --test cloudflare/worker.test.mjs server/utils/message.test.js server/utils/users.test.js server/utils/validation.test.js"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.19.0"
   },
   "author": "Renan Luis Bianchini",
   "license": "ISC",
   "dependencies": {
-    "@netlify/blobs": "^11.1.15",
     "express": "^4.14.0",
     "moment": "^2.15.1",
     "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

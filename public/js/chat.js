@@ -22,8 +22,7 @@ function renderUsers (users) {
 
 function renderMessage (message) {
   var formattedTime = moment(message.createdAt).format('h:mm a');
-  var template = jQuery('#message-template').html();
-  var html = Mustache.render(template, {
+  var html = Mustache.render(jQuery('#message-template').html(), {
     text: message.text,
     from: message.from,
     createdAt: formattedTime
@@ -34,8 +33,7 @@ function renderMessage (message) {
 
 function renderLocationMessage (message) {
   var formattedTime = moment(message.createdAt).format('h:mm a');
-  var template = jQuery('#location-message-template').html();
-  var html = Mustache.render(template, {
+  var html = Mustache.render(jQuery('#location-message-template').html(), {
     from: message.from,
     url: message.url,
     createdAt: formattedTime
@@ -44,98 +42,80 @@ function renderLocationMessage (message) {
   scrollToBottom();
 }
 
-function requestChat (payload) {
-  return fetch('/.netlify/functions/chat', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload)
-  }).then(function (response) {
-    return response.json().then(function (result) {
-      if (!response.ok) {
-        var error = new Error(result.error || 'Unable to reach the chat service.');
-        error.status = response.status;
-        throw error;
-      }
-      return result;
-    });
-  });
-}
-
-function startNetlifyChat (params) {
-  var roomKey = 'node-chat-user-' + params.room;
-  var userId = sessionStorage.getItem(roomKey);
+function startCloudflareChat (params) {
+  var storageKey = 'node-chat-user-' + params.room;
+  var userId = sessionStorage.getItem(storageKey);
   if (!userId) {
     userId = window.crypto && window.crypto.randomUUID
       ? window.crypto.randomUUID()
       : Date.now().toString(36) + Math.random().toString(36).slice(2);
-    sessionStorage.setItem(roomKey, userId);
+    sessionStorage.setItem(storageKey, userId);
   }
 
-  var member = {name: params.name, room: params.room, userId: userId};
+  var socket;
   var stopped = false;
-  var pollTimer;
-  var displayedError = false;
+  var reconnectTimer;
+  var reconnectDelay = 1000;
 
-  function poll () {
+  function connect () {
     if (stopped) {
       return;
     }
 
-    requestChat({
-      action: 'poll',
-      name: member.name,
-      room: member.room,
-      userId: member.userId
-    }).then(function (result) {
-      renderUsers(result.users);
-      result.messages.forEach(function (message) {
-        if (message.url) {
-          renderLocationMessage(message);
-        } else {
-          renderMessage(message);
-        }
-      });
-      displayedError = false;
-      pollTimer = window.setTimeout(poll, 3000);
-    }).catch(function (error) {
-      if (!displayedError) {
-        alert(error.message);
-        displayedError = true;
+    var endpoint = new URL('/api/chat', window.location.href);
+    endpoint.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    endpoint.searchParams.set('name', params.name || '');
+    endpoint.searchParams.set('room', params.room || '');
+    endpoint.searchParams.set('userId', userId);
+    socket = new WebSocket(endpoint.toString());
+
+    socket.addEventListener('open', function () {
+      reconnectDelay = 1000;
+    });
+
+    socket.addEventListener('message', function (event) {
+      var packet;
+      try {
+        packet = JSON.parse(event.data);
+      } catch (error) {
+        console.error('Received an invalid chat response:', error);
+        return;
       }
-      pollTimer = window.setTimeout(poll, 5000);
+
+      if (packet.event === 'updateUserList') {
+        renderUsers(packet.data);
+      } else if (packet.event === 'newMessage') {
+        renderMessage(packet.data);
+      } else if (packet.event === 'newLocationMessage') {
+        renderLocationMessage(packet.data);
+      } else if (packet.event === 'error') {
+        alert(packet.data);
+      }
+    });
+
+    socket.addEventListener('close', function () {
+      if (!stopped) {
+        reconnectTimer = window.setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 10000);
+      }
     });
   }
 
-  requestChat({
-    action: 'join',
-    name: member.name,
-    room: member.room,
-    userId: member.userId
-  }).then(function (result) {
-    renderMessage(result.welcome);
-    poll();
-  }).catch(function (error) {
-    alert(error.message);
-    if (error.status === 400) {
-      window.location.href = '/';
+  function send (event, data) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      alert('The chat is reconnecting. Please try again.');
+      return false;
     }
-  });
+    socket.send(JSON.stringify({event, data}));
+    return true;
+  }
 
   jQuery('#message-form').on('submit', function (event) {
     event.preventDefault();
     var messageTextbox = jQuery('[name=message]');
-    var text = messageTextbox.val();
-    requestChat({
-      action: 'message',
-      name: member.name,
-      room: member.room,
-      userId: member.userId,
-      text: text
-    }).then(function () {
+    if (send('createMessage', {text: messageTextbox.val()})) {
       messageTextbox.val('');
-    }).catch(function (error) {
-      alert(error.message);
-    });
+    }
   });
 
   jQuery('#send-location').on('click', function () {
@@ -147,18 +127,11 @@ function startNetlifyChat (params) {
 
     locationButton.attr('disabled', 'disabled').text('Sending location...');
     navigator.geolocation.getCurrentPosition(function (position) {
-      requestChat({
-        action: 'location',
-        name: member.name,
-        room: member.room,
-        userId: member.userId,
+      send('createLocationMessage', {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude
-      }).catch(function (error) {
-        alert(error.message);
-      }).then(function () {
-        locationButton.removeAttr('disabled').text('Send location');
       });
+      locationButton.removeAttr('disabled').text('Send location');
     }, function () {
       locationButton.removeAttr('disabled').text('Send location');
       alert('Unable to fetch location.');
@@ -167,27 +140,20 @@ function startNetlifyChat (params) {
 
   window.addEventListener('pagehide', function () {
     stopped = true;
-    window.clearTimeout(pollTimer);
-    fetch('/.netlify/functions/chat', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        action: 'leave',
-        name: member.name,
-        room: member.room,
-        userId: member.userId
-      }),
-      keepalive: true
-    });
+    window.clearTimeout(reconnectTimer);
+    if (socket && socket.readyState < WebSocket.CLOSING) {
+      socket.close();
+    }
   });
+
+  connect();
 }
 
 function initializeSocketChat () {
   var socket = io();
 
   socket.on('connect', function () {
-    var params = jQuery.deparam(window.location.search);
-    socket.emit('join', params, function (error) {
+    socket.emit('join', jQuery.deparam(window.location.search), function (error) {
       if (error) {
         alert(error);
         window.location.href = '/';
@@ -232,27 +198,27 @@ function initializeSocketChat () {
   });
 }
 
-function startSocketChat () {
+function startLocalSocketChat () {
   var script = document.createElement('script');
   script.src = '/socket.io/socket.io.js';
   script.onload = initializeSocketChat;
   script.onerror = function () {
-    alert('The chat service could not be loaded.');
+    alert('The local chat service could not be loaded.');
   };
   document.head.appendChild(script);
 }
 
 var params = jQuery.deparam(window.location.search);
-fetch('/.netlify/functions/chat?action=health').then(function (response) {
+fetch('/api/health').then(function (response) {
   if (response.status === 404 &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    startSocketChat();
+    startLocalSocketChat();
     return;
   }
   if (!response.ok) {
     throw new Error('Unable to reach the chat service.');
   }
-  startNetlifyChat(params);
+  startCloudflareChat(params);
 }).catch(function (error) {
   alert(error.message);
 });

@@ -1,20 +1,16 @@
-const expect = require('expect');
+const test = require('node:test');
+const assert = require('node:assert/strict');
 
 const {isRealString} = require('./validation');
 
-describe('isRealString', () => {
-  it('should reject non-string values', () => {
-    var res = isRealString(98);
-    expect(res).toBe(false);
-  });
+test('isRealString rejects non-string values', () => {
+  assert.equal(isRealString(98), false);
+});
 
-  it('should reject string with only spaces', () => {
-    var res = isRealString('    ');
-    expect(res).toBe(false);
-  });
+test('isRealString rejects strings containing only spaces', () => {
+  assert.equal(isRealString('    '), false);
+});
 
-  it('should allow string with non-space characters', () => {
-    var res = isRealString('D');
-    expect(res).toBe(true);
-  });
+test('isRealString accepts a string containing non-space characters', () => {
+  assert.equal(isRealString('D'), true);
 });

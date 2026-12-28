@@ -1,27 +1,20 @@
-var expect = require('expect');
+const test = require('node:test');
+const assert = require('node:assert/strict');
 
-var {generateMessage, generateLocationMessage} = require('./message');
+const {generateMessage, generateLocationMessage} = require('./message');
 
-describe('generateMessage', () => {
-  it('should generate correct message object', () => {
-    var from = 'Jen';
-    var text = 'Some message';
-    var message = generateMessage(from, text);
+test('generateMessage returns the sender and text with a timestamp', () => {
+  const message = generateMessage('Jen', 'Some message');
 
-    expect(message.createdAt).toBeA('number');
-    expect(message).toInclude({from, text});
-  });
+  assert.equal(typeof message.createdAt, 'number');
+  assert.equal(message.from, 'Jen');
+  assert.equal(message.text, 'Some message');
 });
 
-describe('generateLocationMessage', () => {
-  it('should generate correct location object', () => {
-    var from = 'Deb';
-    var latitude = 15;
-    var longitude = 19;
-    var url = 'https://www.google.com/maps?q=15,19';
-    var message = generateLocationMessage(from, latitude, longitude);
+test('generateLocationMessage returns a map link with a timestamp', () => {
+  const message = generateLocationMessage('Deb', 15, 19);
 
-    expect(message.createdAt).toBeA('number');
-    expect(message).toInclude({from, url});
-  });
+  assert.equal(typeof message.createdAt, 'number');
+  assert.equal(message.from, 'Deb');
+  assert.equal(message.url, 'https://www.google.com/maps?q=15,19');
 });
